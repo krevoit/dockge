@@ -68,6 +68,14 @@ import {
     faArrowLeft,
     faAnglesDown,
     faCube,
+    // service editor
+    faPlug,
+    faHardDrive,
+    faNetworkWired,
+    faTag,
+    faKey,
+    faArrowRight,
+    faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 
 library.add(
@@ -135,6 +143,13 @@ library.add(
     faArrowLeft,
     faAnglesDown,
     faCube,
+    faPlug,
+    faHardDrive,
+    faNetworkWired,
+    faTag,
+    faKey,
+    faArrowRight,
+    faTriangleExclamation,
 );
 
 export { FontAwesomeIcon };

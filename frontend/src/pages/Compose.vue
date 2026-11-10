@@ -153,7 +153,7 @@
                                 <Sparkline class="stack-live-spark mem" :values="stackMemHistory" />
                             </div>
                         </div>
-                        <button v-if="isEditMode" class="btn btn-primary add-container-button" type="button" @click="openContainerBuilder">
+                        <button v-if="isEditMode" class="btn btn-primary add-container-button" type="button" @click="openServiceEditor(null)">
                             <font-awesome-icon icon="plus" class="me-1" />
                             {{ $t("addContainer") }}
                         </button>
@@ -175,11 +175,12 @@
                             @start-service="startService"
                             @stop-service="stopService"
                             @restart-service="restartService"
+                            @edit="openServiceEditor"
                         />
                     </div>
 
                     <!-- next-dev restored: stack-level URLs + Networks (upstream feature).
-                         Container builder modal handles per-service nets; this handles
+                         The service editor handles per-service nets; this handles
                          top-level `networks:` + `x-dockge.urls` without raw YAML. -->
                     <div v-if="isEditMode" class="stack-extras">
                         <div class="section-heading">
@@ -417,119 +418,23 @@
                 {{ $t("stackNotManagedByDockgeMsg") }}
             </div>
 
-            <!-- Compose-first container builder. Existing services remain editable in YAML only. -->
-            <BModal v-model="containerBuilderOpen" title="Add container" size="lg" scrollable hide-footer>
-                <form class="container-builder" @submit.prevent="createContainer">
-                    <div class="builder-intro">
-                        <div class="builder-intro-icon"><font-awesome-icon icon="plus-circle" /></div>
-                        <div>
-                            <h3>New compose service</h3>
-                            <p>Set the common options here and Dockge will add the service to your compose file.</p>
-                        </div>
-                    </div>
-
-                    <div class="builder-section">
-                        <div class="builder-section-heading">
-                            <span>Basics</span>
-                            <small>Required to create the service</small>
-                        </div>
-                        <div class="builder-grid builder-grid-two">
-                            <div>
-                                <label for="container-service-name" class="form-label">Service name</label>
-                                <input id="container-service-name" v-model="containerDraft.name" class="form-control" type="text" placeholder="web" autocomplete="off" required />
-                            </div>
-                            <div>
-                                <label for="container-image" class="form-label">Docker image</label>
-                                <input id="container-image" v-model="containerDraft.image" class="form-control" type="text" placeholder="nginx:latest" autocomplete="off" />
-                            </div>
-                        </div>
-                        <div class="builder-grid builder-grid-two builder-grid-compact">
-                            <div>
-                                <label for="container-restart" class="form-label">Restart policy</label>
-                                <select id="container-restart" v-model="containerDraft.restart" class="form-select">
-                                    <option value="unless-stopped">Unless stopped</option>
-                                    <option value="always">Always</option>
-                                    <option value="on-failure">On failure</option>
-                                    <option value="no">Never</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label for="container-network-mode" class="form-label">Network mode</label>
-                                <select id="container-network-mode" v-model="containerDraft.networkMode" class="form-select">
-                                    <option value="">Compose network (default)</option>
-                                    <option value="host">Host</option>
-                                    <option value="none">None</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div>
-                            <label for="container-command" class="form-label">Command <span class="form-hint">optional</span></label>
-                            <input id="container-command" v-model="containerDraft.command" class="form-control" type="text" placeholder="Leave blank to use the image default" autocomplete="off" />
-                        </div>
-                    </div>
-
-                    <div class="builder-section">
-                        <div class="builder-section-heading">
-                            <span>Connectivity &amp; storage</span>
-                            <small>One short-syntax entry per line</small>
-                        </div>
-                        <div class="builder-grid builder-grid-two">
-                            <div>
-                                <label for="container-ports" class="form-label">Ports</label>
-                                <textarea id="container-ports" v-model="containerDraft.ports" class="form-control builder-textarea" rows="3" placeholder="8080:80&#10;8443:443" spellcheck="false"></textarea>
-                            </div>
-                            <div>
-                                <label for="container-volumes" class="form-label">Volumes</label>
-                                <textarea id="container-volumes" v-model="containerDraft.volumes" class="form-control builder-textarea" rows="3" placeholder="./data:/var/lib/app" spellcheck="false"></textarea>
-                            </div>
-                        </div>
-                        <div class="builder-grid builder-grid-two">
-                            <div>
-                                <label for="container-networks" class="form-label">Networks</label>
-                                <textarea id="container-networks" v-model="containerDraft.networks" class="form-control builder-textarea" rows="3" list="compose-network-suggestions" placeholder="frontend&#10;backend" spellcheck="false" :disabled="Boolean(containerDraft.networkMode)"></textarea>
-                                <datalist id="compose-network-suggestions">
-                                    <option v-for="networkName in networkSuggestions" :key="networkName" :value="networkName" />
-                                </datalist>
-                                <div class="form-text">{{ containerDraft.networkMode ? "Network mode overrides service networks." : "New names are declared as internal compose networks automatically." }}</div>
-                                <!-- next-dev restored: pick existing host networks as external -->
-                                <div v-if="hostNetworkList.length > 0" class="external-networks">
-                                    <div class="form-text mb-1">Attach existing host network as external:</div>
-                                    <label v-for="net in hostNetworkList" :key="net" class="form-check">
-                                        <input v-model="builderExternalNetworks" :value="net" class="form-check-input" type="checkbox" :disabled="Boolean(containerDraft.networkMode)" />
-                                        <span class="form-check-label">{{ net }}</span>
-                                    </label>
-                                </div>
-                            </div>
-                            <div>
-                                <label for="container-depends-on" class="form-label">Depends on</label>
-                                <textarea id="container-depends-on" v-model="containerDraft.dependsOn" class="form-control builder-textarea" rows="3" placeholder="database&#10;redis" spellcheck="false"></textarea>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="builder-section">
-                        <div class="builder-section-heading">
-                            <span>Environment</span>
-                            <small>KEY=VALUE, one per line</small>
-                        </div>
-                        <label for="container-environment" class="visually-hidden">Environment variables</label>
-                        <textarea id="container-environment" v-model="containerDraft.environment" class="form-control builder-textarea" rows="4" placeholder="APP_ENV=production&#10;PORT=8080" spellcheck="false"></textarea>
-                    </div>
-
-                    <div class="builder-terminal-note">
-                        <font-awesome-icon icon="terminal" />
-                        <span><strong>Web terminal</strong> is available from this service card once the stack is deployed and running.</span>
-                    </div>
-
-                    <div class="builder-actions">
-                        <button class="btn btn-normal" type="button" @click="containerBuilderOpen = false">Cancel</button>
-                        <button class="btn btn-primary" type="submit">
-                            <font-awesome-icon icon="plus" class="me-1" />
-                            Add container
-                        </button>
-                    </div>
-                </form>
-            </BModal>
+            <!-- Add / edit one compose service -->
+            <ServiceEditor
+                v-model:open="serviceEditorOpen"
+                :service-name="editingService"
+                :services="jsonConfig.services || {}"
+                :compose-networks="networkSuggestions"
+                :compose-volumes="Object.keys(jsonConfig.volumes || {})"
+                :host-networks="hostNetworkList"
+                :env-file="stack.composeENV || ''"
+                :stack-name="stack.name"
+                :compose-file-name="stack.composeFileName || 'compose.yaml'"
+                :status="editingService ? (serviceStatusList[editingService]?.[0]?.status || '') : ''"
+                :has-update="!!editingService && (globalStack?.updateServices || []).includes(editingService)"
+                :hostname="stack.endpoint ? stack.primaryHostname : ($root.info.primaryHostname || '')"
+                @apply="applyServiceEdit"
+                @remove="removeService"
+            />
 
             <!-- Delete Dialog -->
             <BModal v-model="showDeleteDialog" :cancelTitle="$t('cancel')" :okTitle="$t('deleteStack')" okVariant="danger" @ok="deleteDialog">
@@ -569,6 +474,7 @@ import {
 import { BModal } from "bootstrap-vue-next";
 import NetworkInput from "../components/NetworkInput.vue";
 import ArrayInput from "../components/ArrayInput.vue";
+import ServiceEditor from "../components/ServiceEditor.vue";
 import Sparkline from "../components/Sparkline.vue";
 import { filesRoute, formatBytes, formatPercent, summarizeDockerStats } from "../util-frontend";
 import { startDownload } from "../downloads";
@@ -635,6 +541,7 @@ export default {
     components: {
         NetworkInput,
         ArrayInput,
+        ServiceEditor,
         FontAwesomeIcon,
         CodeMirror,
         BModal,
@@ -703,21 +610,10 @@ export default {
             showForceDeleteDialog: false,
             outputVisible: true,
             outputExpanded: false,
-            containerBuilderOpen: false,
+            serviceEditorOpen: false,
+            // Service open in the editor, null for a new one
+            editingService: null,
             hostNetworkList: [],
-            builderExternalNetworks: [],
-            containerDraft: {
-                name: "",
-                image: "",
-                restart: "unless-stopped",
-                networkMode: "",
-                command: "",
-                ports: "",
-                volumes: "",
-                networks: "",
-                dependsOn: "",
-                environment: "",
-            },
             stopServiceStatusTimeout: false,
             stopDockerStatsTimeout: false,
         };
@@ -1058,7 +954,7 @@ export default {
                 this.stackStatsHistory = [ ...this.stackStatsHistory, {
                     cpu,
                     mem,
-                } ].slice(-STATS_HISTORY_LENGTH);
+                }].slice(-STATS_HISTORY_LENGTH);
             }
         },
 
@@ -1331,21 +1227,9 @@ export default {
             // TODO: implement validation
         },
 
-        openContainerBuilder() {
-            this.containerDraft = {
-                name: "",
-                image: "",
-                restart: "unless-stopped",
-                networkMode: "",
-                command: "",
-                ports: "",
-                volumes: "",
-                networks: "",
-                dependsOn: "",
-                environment: "",
-            };
-            this.builderExternalNetworks = [];
-            this.containerBuilderOpen = true;
+        openServiceEditor(name) {
+            this.editingService = name;
+            this.serviceEditorOpen = true;
             this.loadHostNetworks();
         },
 
@@ -1366,86 +1250,94 @@ export default {
             });
         },
 
-        createContainer() {
-            const name = this.containerDraft.name.trim();
+        /**
+         * Write a service from the editor into the compose config
+         * @param {object} edit what the service editor produced
+         */
+        applyServiceEdit(edit) {
+            const { originalName, name, service, networks, namedVolumes, envAdditions, deploy } = edit;
+            const services = this.jsonConfig.services || {};
 
-            if (!name) {
-                this.$root.toastError("Container name cannot be empty");
-                return;
+            if (originalName && originalName !== name) {
+                // Rename in place so the service keeps its position in the file
+                const renamed = {};
+                for (const [ key, value ] of Object.entries(services)) {
+                    renamed[key === originalName ? name : key] = key === originalName ? service : value;
+                }
+                this.jsonConfig.services = renamed;
+                this.renameDependencies(originalName, name);
+            } else if (originalName) {
+                services[name] = service;
+                this.jsonConfig.services = services;
+            } else {
+                this.jsonConfig.services = { ...services,
+                    [name]: service };
             }
 
-            if (this.jsonConfig.services?.[name]) {
-                this.$root.toastError("Container name already exists");
-                return;
-            }
-
-            const toList = (value) => value
-                .split(/\r?\n/)
-                .map(item => item.trim())
-                .filter(Boolean);
-
-            const service = {
-                restart: this.containerDraft.restart || "unless-stopped",
-            };
-
-            if (this.containerDraft.image.trim()) {
-                service.image = this.containerDraft.image.trim();
-            }
-
-            if (this.containerDraft.command.trim()) {
-                service.command = this.containerDraft.command.trim();
-            }
-
-            const ports = toList(this.containerDraft.ports);
-            const volumes = toList(this.containerDraft.volumes);
-            const networks = [ ...toList(this.containerDraft.networks), ...(this.builderExternalNetworks || []) ];
-            const dependsOn = toList(this.containerDraft.dependsOn);
-            const environment = toList(this.containerDraft.environment);
-
-            if (ports.length > 0) {
-                service.ports = ports;
-            }
-            if (volumes.length > 0) {
-                service.volumes = volumes;
-            }
-            if (environment.length > 0) {
-                service.environment = environment;
-            }
-            if (dependsOn.length > 0) {
-                service.depends_on = dependsOn;
-            }
-            if (networks.length > 0 && !this.containerDraft.networkMode) {
-                service.networks = networks;
+            for (const net of networks) {
                 if (!this.jsonConfig.networks) {
                     this.jsonConfig.networks = {};
                 }
-                const externalSet = new Set(this.builderExternalNetworks || []);
-                for (const networkName of networks) {
-                    if (!this.jsonConfig.networks[networkName]) {
-                        this.jsonConfig.networks[networkName] = externalSet.has(networkName) ? { external: true } : {};
-                    } else if (externalSet.has(networkName)) {
-                        this.jsonConfig.networks[networkName] = { ...(this.jsonConfig.networks[networkName] || {}),
-                            external: true };
-                    }
+                const existing = this.jsonConfig.networks[net.name];
+                if (existing === undefined) {
+                    this.jsonConfig.networks[net.name] = net.external ? { external: true } : {};
+                } else if (net.external && !existing?.external) {
+                    this.jsonConfig.networks[net.name] = { ...(existing || {}),
+                        external: true };
                 }
             }
-            if (this.containerDraft.networkMode) {
-                service.network_mode = this.containerDraft.networkMode;
+
+            for (const volume of namedVolumes) {
+                if (!this.jsonConfig.volumes) {
+                    this.jsonConfig.volumes = {};
+                }
+                if (!(volume in this.jsonConfig.volumes)) {
+                    this.jsonConfig.volumes[volume] = {};
+                }
             }
 
-            if (!this.jsonConfig.services) {
-                this.jsonConfig.services = {};
+            const additions = Object.entries(envAdditions || {});
+            if (additions.length) {
+                let env = this.stack.composeENV || "";
+                if (env && !env.endsWith("\n")) {
+                    env += "\n";
+                }
+                env += additions.map(([ key, value ]) => `${key}=${value}`).join("\n") + "\n";
+                this.stack.composeENV = env;
             }
-            this.jsonConfig.services[name] = service;
-            this.containerBuilderOpen = false;
 
             this.$nextTick(() => {
-                const element = this.$refs.containerList?.lastElementChild;
-                element?.scrollIntoView({
-                    block: "start",
+                this.yamlCodeChange();
+                const index = Object.keys(this.jsonConfig.services).indexOf(name);
+                this.$refs.containerList?.children[index]?.scrollIntoView({
+                    block: "nearest",
                     behavior: "smooth",
                 });
+                if (deploy) {
+                    this.deployStack();
+                }
             });
+        },
+
+        renameDependencies(from, to) {
+            for (const service of Object.values(this.jsonConfig.services || {})) {
+                const deps = service?.depends_on;
+                if (Array.isArray(deps)) {
+                    service.depends_on = deps.map(d => (d === from ? to : d));
+                } else if (deps && typeof deps === "object" && from in deps) {
+                    const next = {};
+                    for (const [ key, value ] of Object.entries(deps)) {
+                        next[key === from ? to : key] = value;
+                    }
+                    service.depends_on = next;
+                }
+            }
+        },
+
+        removeService(name) {
+            if (this.jsonConfig.services) {
+                delete this.jsonConfig.services[name];
+            }
         },
 
         stackNameToLowercase() {
@@ -1736,146 +1628,6 @@ export default {
     display: inline-flex;
     font-size: 12px;
     min-height: 31px;
-}
-
-.container-builder {
-    color: var(--cp-dce4ed);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-
-    .form-label {
-        color: var(--cp-dce4ed);
-        font-size: 12px;
-        font-weight: 600;
-        margin-bottom: 6px;
-    }
-
-    .form-control,
-    .form-select {
-        background-color: var(--cp-111923);
-        border-color: var(--cp-3a4a5b);
-        color: var(--cp-e7edf4);
-        font-size: 13px;
-        min-height: 37px;
-
-        &:focus {
-            background-color: var(--cp-111923);
-            border-color: #7da8d8;
-            box-shadow: 0 0 0 2px rgba(125, 168, 216, 0.18);
-            color: var(--cp-f5f8fb);
-        }
-
-        &::placeholder { color: var(--cp-738297); }
-    }
-
-    .builder-textarea {
-        font-family: "JetBrains Mono", monospace;
-        font-size: 11px;
-        line-height: 1.5;
-        min-height: 88px;
-        resize: vertical;
-    }
-
-    .form-text,
-    .form-hint {
-        color: var(--cp-8d9caf);
-        font-size: 11px;
-    }
-}
-
-.builder-intro {
-    align-items: flex-start;
-    background: var(--cp-151f2c);
-    border: 1px solid var(--cp-314457);
-    border-radius: 8px;
-    display: flex;
-    gap: 11px;
-    padding: 12px;
-
-    h3 {
-        color: var(--cp-f2f6fa);
-        font-size: 15px;
-        font-weight: 600;
-        margin: 0 0 3px;
-    }
-
-    p {
-        color: var(--cp-a7b5c5);
-        font-size: 12px;
-        line-height: 1.45;
-        margin: 0;
-    }
-}
-
-.builder-intro-icon {
-    align-items: center;
-    background: rgba(110, 168, 254, 0.14);
-    border: 1px solid rgba(110, 168, 254, 0.3);
-    border-radius: 7px;
-    color: var(--cp-9cc4f6);
-    display: inline-flex;
-    flex: 0 0 31px;
-    height: 31px;
-    justify-content: center;
-}
-
-.builder-section {
-    background: var(--cp-101722);
-    border: 1px solid var(--cp-2d3c4c);
-    border-radius: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 13px;
-}
-
-.builder-section-heading {
-    align-items: baseline;
-    display: flex;
-    gap: 9px;
-
-    span {
-        color: var(--cp-edf2f7);
-        font-size: 12px;
-        font-weight: 600;
-    }
-
-    small {
-        color: var(--cp-8696a8);
-        font-size: 10px;
-    }
-}
-
-.builder-grid {
-    display: grid;
-    gap: 11px;
-}
-
-.builder-grid-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.builder-grid-compact { margin-top: -1px; }
-
-.builder-terminal-note {
-    align-items: center;
-    background: rgba(91, 214, 154, 0.08);
-    border: 1px solid rgba(91, 214, 154, 0.22);
-    border-radius: 7px;
-    color: var(--cp-a9cdb8);
-    display: flex;
-    font-size: 11px;
-    gap: 8px;
-    line-height: 1.45;
-    padding: 9px 11px;
-
-    svg { color: var(--cp-70d39b); }
-    strong { color: var(--cp-d3f0df); font-weight: 600; }
-}
-
-.builder-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    padding-top: 2px;
 }
 
 .create-stack-fields {
@@ -2182,7 +1934,6 @@ export default {
     .configuration-title { align-items: flex-start; flex-direction: column; gap: 2px; }
     .configuration-state { flex-wrap: wrap; justify-content: flex-end; }
     .create-stack-fields { grid-template-columns: 1fr; }
-    .builder-grid-two { grid-template-columns: 1fr; }
 }
 </style>
 
